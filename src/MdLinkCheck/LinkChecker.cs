@@ -1,0 +1,123 @@
+using System.Net;
+
+namespace MdLinkCheck;
+
+public sealed class LinkChecker
+{
+    public enum Status { Ok, Broken, Skipped }
+
+    public sealed record Result(Link Link, string FilePath, Status Status, string Reason);
+
+    private readonly string _baseDirectory;
+    private readonly HttpClient _http;
+
+    public LinkChecker(string baseDirectory, TimeSpan? timeout = null)
+    {
+        _baseDirectory = baseDirectory;
+        _http = new HttpClient { Timeout = timeout ?? TimeSpan.FromSeconds(15) };
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("mdlinkcheck/1.0");
+    }
+
+    public static bool IsHttp(string url) =>
+        url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+        url.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsMailto(string url) =>
+        url.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsData(string url) =>
+        url.StartsWith("data:", StringComparison.OrdinalIgnoreCase);
+
+    public async Task<Result> CheckAsync(Link link, string filePath, CancellationToken cancellationToken = default)
+    {
+        var url = link.Url;
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return new Result(link, filePath, Status.Broken, "empty url");
+        }
+
+        if (url.StartsWith("#", StringComparison.Ordinal))
+        {
+            return new Result(link, filePath, Status.Skipped, "anchor");
+        }
+
+        if (IsMailto(url) || IsData(url))
+        {
+            return new Result(link, filePath, Status.Skipped, "non-http scheme");
+        }
+
+        if (IsHttp(url))
+        {
+            return await CheckHttpAsync(link, filePath, url, cancellationToken);
+        }
+
+        return CheckRelative(link, filePath, url);
+    }
+
+    private async Task<Result> CheckHttpAsync(Link link, string filePath, string url, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var head = new HttpRequestMessage(HttpMethod.Head, url);
+            using var headResponse = await _http.SendAsync(head, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            if ((int)headResponse.StatusCode < 400)
+            {
+                return new Result(link, filePath, Status.Ok, string.Empty);
+            }
+
+            // Some servers reject HEAD; retry with GET.
+            using var get = new HttpRequestMessage(HttpMethod.Get, url);
+            using var getResponse = await _http.SendAsync(get, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            if ((int)getResponse.StatusCode < 400)
+            {
+                return new Result(link, filePath, Status.Ok, string.Empty);
+            }
+
+            return new Result(link, filePath, Status.Broken, $"HTTP {(int)getResponse.StatusCode}");
+        }
+        catch (Exception ex)
+        {
+            return new Result(link, filePath, Status.Broken, ex.Message);
+        }
+    }
+
+    private Result CheckRelative(Link link, string filePath, string url)
+    {
+        var pathPart = url.Split('?')[0].Split('#')[0];
+        if (string.IsNullOrWhiteSpace(pathPart))
+        {
+            return new Result(link, filePath, Status.Skipped, "anchor");
+        }
+
+        string candidate;
+        if (Path.IsPathRooted(pathPart))
+        {
+            candidate = pathPart;
+        }
+        else
+        {
+            var directory = Path.GetDirectoryName(filePath);
+            if (string.IsNullOrEmpty(directory))
+            {
+                directory = _baseDirectory;
+            }
+            candidate = Path.Combine(directory, pathPart);
+        }
+
+        try
+        {
+            candidate = Path.GetFullPath(candidate);
+        }
+        catch
+        {
+            return new Result(link, filePath, Status.Broken, "invalid path");
+        }
+
+        if (File.Exists(candidate) || Directory.Exists(candidate))
+        {
+            return new Result(link, filePath, Status.Ok, string.Empty);
+        }
+
+        return new Result(link, filePath, Status.Broken, "file not found");
+    }
+}
