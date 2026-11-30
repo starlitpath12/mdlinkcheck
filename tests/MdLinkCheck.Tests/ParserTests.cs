@@ -42,4 +42,33 @@ public class ParserTests
         Assert.Single(links);
         Assert.Equal("https://example.com/path", links[0].Url);
     }
+
+    [Fact]
+    public void ExtractsLinksWithParenthesesInUrl()
+    {
+        var links = MarkdownParser.ExtractLinks("[x](https://example.com/a_(b))");
+
+        Assert.Single(links);
+        Assert.Equal("https://example.com/a_(b)", links[0].Url);
+    }
+
+    [Fact]
+    public void IgnoresLinksInFencedCodeBlocks()
+    {
+        var markdown = "```\n[ignored](https://example.com/missing)\n```\n[kept](./kept.md)\n";
+        var links = MarkdownParser.ExtractLinks(markdown);
+
+        Assert.Single(links);
+        Assert.Equal("./kept.md", links[0].Url);
+    }
+
+    [Fact]
+    public void IgnoresLinksInInlineCode()
+    {
+        var markdown = "`[ignored](https://example.com/missing)`\n[kept](./kept.md)\n";
+        var links = MarkdownParser.ExtractLinks(markdown);
+
+        Assert.Single(links);
+        Assert.Equal("./kept.md", links[0].Url);
+    }
 }

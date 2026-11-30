@@ -6,8 +6,9 @@ public sealed record Link(string Url, string Text, int Line, bool IsImage);
 
 public static class MarkdownParser
 {
+    // Allows balanced parentheses in URLs, such as Wikipedia links.
     private static readonly Regex InlineRegex = new(
-        @"(?<img>!)?\[(?<text>[^\]]*)\]\((?<url>[^)]+)\)",
+        @"(?<img>!)?\[(?<text>[^\]]*)\]\((?<url>(?:[^()]|(?<d>\()|(?<-d>\)))+(?(d)(?!))\)",
         RegexOptions.Compiled);
 
     private static readonly Regex RefDefinitionRegex = new(
@@ -18,9 +19,42 @@ public static class MarkdownParser
         @"(?<img>!)?\[(?<text>[^\]]*)\]\[(?<ref>[^\]]+)\]",
         RegexOptions.Compiled);
 
+    private static readonly Regex InlineCodeRegex = new(
+        @"`[^`]*`",
+        RegexOptions.Compiled);
+
     public static List<Link> ExtractLinks(string markdown)
     {
-        var lines = markdown.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None);
+        var rawLines = markdown.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None);
+
+        // Ignore fenced code blocks and mask inline code so links inside code
+        // are not treated as document links.
+        var lines = new string[rawLines.Length];
+        var inCodeFence = false;
+        for (var i = 0; i < rawLines.Length; i++)
+        {
+            var line = rawLines[i];
+            var trimmed = line.TrimStart();
+            var indentation = line.Length - trimmed.Length;
+            var isFence = indentation <= 3 &&
+                (trimmed.StartsWith("```", StringComparison.Ordinal) ||
+                 trimmed.StartsWith("~~~", StringComparison.Ordinal));
+
+            if (isFence)
+            {
+                inCodeFence = !inCodeFence;
+                lines[i] = string.Empty;
+                continue;
+            }
+
+            if (inCodeFence)
+            {
+                lines[i] = string.Empty;
+                continue;
+            }
+
+            lines[i] = InlineCodeRegex.Replace(line, match => new string(' ', match.Length));
+        }
 
         var references = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var line in lines)
