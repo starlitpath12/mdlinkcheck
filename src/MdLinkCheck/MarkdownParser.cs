@@ -19,10 +19,6 @@ public static class MarkdownParser
         @"(?<img>!)?\[(?<text>[^\]]*)\]\[(?<ref>[^\]]+)\]",
         RegexOptions.Compiled);
 
-    private static readonly Regex InlineCodeRegex = new(
-        @"`[^`]*`",
-        RegexOptions.Compiled);
-
     public static List<Link> ExtractLinks(string markdown)
     {
         var rawLines = markdown.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None);
@@ -31,29 +27,64 @@ public static class MarkdownParser
         // are not treated as document links.
         var lines = new string[rawLines.Length];
         var inCodeFence = false;
+        var fenceChar = '\0';
+        var fenceLength = 0;
+
         for (var i = 0; i < rawLines.Length; i++)
         {
             var line = rawLines[i];
             var trimmed = line.TrimStart();
             var indentation = line.Length - trimmed.Length;
-            var isFence = indentation <= 3 &&
-                (trimmed.StartsWith("```", StringComparison.Ordinal) ||
-                 trimmed.StartsWith("~~~", StringComparison.Ordinal));
 
-            if (isFence)
+            if (!inCodeFence && indentation <= 3 &&
+                (trimmed.StartsWith("```", StringComparison.Ordinal) ||
+                 trimmed.StartsWith("~~~", StringComparison.Ordinal)))
             {
-                inCodeFence = !inCodeFence;
-                lines[i] = string.Empty;
-                continue;
+                fenceChar = trimmed[0];
+                fenceLength = 0;
+                while (fenceLength < trimmed.Length && trimmed[fenceLength] == fenceChar)
+                {
+                    fenceLength++;
+                }
+
+                if (fenceLength >= 3)
+                {
+                    inCodeFence = true;
+                    lines[i] = string.Empty;
+                    continue;
+                }
             }
 
             if (inCodeFence)
             {
+                var isClosingFence = indentation <= 3 &&
+                    trimmed.Length > 0 &&
+                    trimmed[0] == fenceChar;
+
+                if (isClosingFence)
+                {
+                    var closingLength = 0;
+                    while (closingLength < trimmed.Length && trimmed[closingLength] == fenceChar)
+                    {
+                        closingLength++;
+                    }
+
+                    var rest = trimmed.Substring(closingLength);
+                    if (closingLength >= fenceLength && string.IsNullOrWhiteSpace(rest))
+                    {
+                        inCodeFence = false;
+                        fenceChar = '\0';
+                        fenceLength = 0;
+                        lines[i] = string.Empty;
+                        continue;
+                    }
+                }
+
                 lines[i] = string.Empty;
                 continue;
             }
 
-            lines[i] = InlineCodeRegex.Replace(line, match => new string(' ', match.Length));
+            lines[i] = MaskInlineCode(line);
         }
 
         var references = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -108,5 +139,68 @@ public static class MarkdownParser
         }
 
         return result;
+    }
+
+    private static string MaskInlineCode(string line)
+    {
+        var chars = line.ToCharArray();
+        var i = 0;
+
+        while (i < chars.Length)
+        {
+            if (chars[i] != '`')
+            {
+                i++;
+                continue;
+            }
+
+            var start = i;
+            var openerLength = 0;
+            while (i < chars.Length && chars[i] == '`')
+            {
+                openerLength++;
+                i++;
+            }
+
+            var foundClosing = false;
+            var j = i;
+            while (j < chars.Length)
+            {
+                if (chars[j] == '`')
+                {
+                    var k = j;
+                    var closerLength = 0;
+                    while (k < chars.Length && chars[k] == '`')
+                    {
+                        closerLength++;
+                        k++;
+                    }
+
+                    if (closerLength == openerLength)
+                    {
+                        foundClosing = true;
+                        for (var p = start; p < k; p++)
+                        {
+                            chars[p] = ' ';
+                        }
+                        i = k;
+                        break;
+                    }
+
+                    j = k;
+                }
+                else
+                {
+                    j++;
+                }
+            }
+
+            if (!foundClosing)
+            {
+                i = start + openerLength;
+            }
+        }
+
+        return new string(chars);
     }
 }

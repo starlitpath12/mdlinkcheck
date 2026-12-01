@@ -71,4 +71,34 @@ public class ParserTests
         Assert.Single(links);
         Assert.Equal("./kept.md", links[0].Url);
     }
+
+    [Fact]
+    public void IgnoresLinksInDoubleBacktickInlineCode()
+    {
+        var markdown = "``[ignored](https://example.com/missing)``\n[kept](./kept.md)\n";
+        var links = MarkdownParser.ExtractLinks(markdown);
+
+        Assert.Single(links);
+        Assert.Equal("./kept.md", links[0].Url);
+    }
+
+    [Fact]
+    public void IgnoresLinksInInlineCodeWithEmbeddedBackticks()
+    {
+        var markdown = "`` `ignored` [missing](https://example.com/missing) ``\n[kept](./kept.md)\n";
+        var links = MarkdownParser.ExtractLinks(markdown);
+
+        Assert.Single(links);
+        Assert.Equal("./kept.md", links[0].Url);
+    }
+
+    [Fact]
+    public void KeepsLinksWhenFenceMarkersDoNotMatch()
+    {
+        var markdown = "~~~\n```\n[ignored](https://example.com/missing)\n```\n~~~\n[kept](./kept.md)\n";
+        var links = MarkdownParser.ExtractLinks(markdown);
+
+        Assert.Single(links);
+        Assert.Equal("./kept.md", links[0].Url);
+    }
 }
