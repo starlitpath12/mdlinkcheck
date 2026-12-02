@@ -91,6 +91,13 @@ public static class MarkdownParser
                 continue;
             }
 
+            if (line[i] == '<')
+            {
+                var next = TryExtractAutolink(line, i, codeSpans, lineNumber, result);
+                i = next > i ? next : i + 1;
+                continue;
+            }
+
             if (line[i] == '!' && i + 1 < n && line[i + 1] == '[')
             {
                 var next = TryExtractLink(line, i, true, codeSpans, lineNumber, definitions, result);
@@ -122,6 +129,18 @@ public static class MarkdownParser
         var pos = bracketStart + 1;
         while (pos < n && depth > 0)
         {
+            if (IsInCodeSpan(pos, codeSpans))
+            {
+                pos++;
+                continue;
+            }
+
+            if (line[pos] == '\\' && pos + 1 < n)
+            {
+                pos += 2;
+                continue;
+            }
+
             if (line[pos] == '[')
             {
                 depth++;
@@ -164,6 +183,18 @@ public static class MarkdownParser
             var ldepth = 1;
             while (lpos < n && ldepth > 0)
             {
+                if (IsInCodeSpan(lpos, codeSpans))
+                {
+                    lpos++;
+                    continue;
+                }
+
+                if (line[lpos] == '\\' && lpos + 1 < n)
+                {
+                    lpos += 2;
+                    continue;
+                }
+
                 if (line[lpos] == '[')
                 {
                     ldepth++;
@@ -313,7 +344,21 @@ public static class MarkdownParser
             return false;
         }
 
-        var close = trimmed.IndexOf(']');
+        var close = -1;
+        for (var j = 1; j < trimmed.Length; j++)
+        {
+            if (trimmed[j] == '\\' && j + 1 < trimmed.Length)
+            {
+                j++;
+                continue;
+            }
+            if (trimmed[j] == ']')
+            {
+                close = j;
+                break;
+            }
+        }
+
         if (close < 1)
         {
             return false;
@@ -485,5 +530,95 @@ public static class MarkdownParser
         }
 
         return false;
+    }
+
+    private static int TryExtractAutolink(string line, int start, List<(int Start, int End)> codeSpans, int lineNumber, List<Link> result)
+    {
+        if (IsInCodeSpan(start, codeSpans))
+        {
+            return start;
+        }
+
+        var endAngle = line.IndexOf('>', start + 1);
+        if (endAngle < 0)
+        {
+            return start;
+        }
+
+        var content = line.Substring(start + 1, endAngle - start - 1);
+        if (content.Length == 0 || content.Contains('<') ||
+            content.IndexOfAny(new[] { ' ', '\t', '\r', '\n' }) >= 0)
+        {
+            return start;
+        }
+
+        string? url = null;
+        if (IsAutolinkUri(content))
+        {
+            url = content;
+        }
+        else if (IsAutolinkEmail(content))
+        {
+            url = "mailto:" + content;
+        }
+
+        if (url is null)
+        {
+            return start;
+        }
+
+        if (OverlapsCodeSpan(start, endAngle + 1, codeSpans))
+        {
+            return start;
+        }
+
+        result.Add(new Link(url, content, lineNumber, false));
+        return endAngle + 1;
+    }
+
+    private static bool IsAutolinkUri(string content)
+    {
+        var colon = content.IndexOf(':');
+        if (colon < 2 || colon > 32 || colon == content.Length - 1 && content.Length == colon + 1)
+        {
+            // Allow a scheme-only URI such as "http:" while still requiring a scheme.
+        }
+
+        if (colon < 2 || colon > 32)
+        {
+            return false;
+        }
+
+        var scheme = content.Substring(0, colon);
+        if (!char.IsLetter(scheme[0]))
+        {
+            return false;
+        }
+
+        for (var k = 1; k < scheme.Length; k++)
+        {
+            var c = scheme[k];
+            if (!(char.IsLetterOrDigit(c) || c == '+' || c == '-' || c == '.'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsAutolinkEmail(string content)
+    {
+        var at = content.IndexOf('@');
+        if (at <= 0 || at >= content.Length - 1)
+        {
+            return false;
+        }
+        if (content.IndexOf('@', at + 1) >= 0)
+        {
+            return false;
+        }
+        var domain = content.Substring(at + 1);
+        return domain.Contains('.');
     }
 }
