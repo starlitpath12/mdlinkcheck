@@ -101,4 +101,53 @@ public class ParserTests
         Assert.Single(links);
         Assert.Equal("./kept.md", links[0].Url);
     }
+
+    [Fact]
+    public void ExtractsCollapsedReferenceLinks()
+    {
+        var markdown = "Text [ref][].\n\n[ref]: https://example.com/path";
+        var links = MarkdownParser.ExtractLinks(markdown);
+
+        Assert.Single(links);
+        Assert.Equal("https://example.com/path", links[0].Url);
+    }
+
+    [Fact]
+    public void ExtractsShortcutReferenceLinks()
+    {
+        var markdown = "Text [ref].\n\n[ref]: https://example.com/path";
+        var links = MarkdownParser.ExtractLinks(markdown);
+
+        Assert.Single(links);
+        Assert.Equal("https://example.com/path", links[0].Url);
+    }
+
+    [Fact]
+    public void DoesNotTreatReferenceDefinitionsAsLinks()
+    {
+        var links = MarkdownParser.ExtractLinks("[ref]: https://example.com/path");
+
+        Assert.Empty(links);
+    }
+
+    [Fact]
+    public void DoesNotDuplicateInlineLinksAsShortcutReferences()
+    {
+        var markdown = "[example](https://example.com)\n\n[example]: https://other.example";
+        var links = MarkdownParser.ExtractLinks(markdown);
+
+        Assert.Single(links);
+        Assert.Equal("https://example.com", links[0].Url);
+    }
+
+    [Fact]
+    public void ExtractsLinksFromAngleBracketedDestinations()
+    {
+        var markdown = "[x](<https://example.com/a b> \"title\")\n[y][r]\n\n[r]: <https://example.com/c d>";
+        var links = MarkdownParser.ExtractLinks(markdown);
+
+        Assert.Equal(2, links.Count);
+        Assert.Contains(links, link => link.Url == "https://example.com/a b");
+        Assert.Contains(links, link => link.Url == "https://example.com/c d");
+    }
 }
