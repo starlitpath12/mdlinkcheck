@@ -1,0 +1,489 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace MdLinkCheck;
+
+public sealed record Link(string Url, string Text, int Line, bool IsImage);
+
+public static class MarkdownParser
+{
+    public static List<Link> ExtractLinks(string? markdown)
+    {
+        var result = new List<Link>();
+        if (string.IsNullOrEmpty(markdown))
+        {
+            return result;
+        }
+
+        var text = markdown.Replace("\r\n", "\n").Replace("\r", "\n");
+        var lines = text.Split('\n');
+
+        var definitions = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        // First pass: collect reference definitions, respecting fenced code blocks.
+        var inFence = false;
+        var fenceChar = '\0';
+        var fenceLen = 0;
+        for (var i = 0; i < lines.Length; i++)
+        {
+            if (HandleFenceLine(lines[i], ref inFence, ref fenceChar, ref fenceLen, out var isFence))
+            {
+                continue;
+            }
+            if (inFence)
+            {
+                continue;
+            }
+            if (TryParseDefinition(lines[i], out var label, out var url))
+            {
+                var key = NormalizeLabel(label);
+                if (!definitions.ContainsKey(key))
+                {
+                    definitions[key] = url;
+                }
+            }
+        }
+
+        // Second pass: extract links, again respecting fenced code blocks.
+        inFence = false;
+        fenceChar = '\0';
+        fenceLen = 0;
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i];
+            if (HandleFenceLine(line, ref inFence, ref fenceChar, ref fenceLen, out var isFence))
+            {
+                continue;
+            }
+            if (inFence)
+            {
+                continue;
+            }
+            if (TryParseDefinition(line, out _, out _))
+            {
+                continue;
+            }
+
+            var codeSpans = GetCodeSpans(line);
+            var lineNumber = i + 1;
+            ExtractFromLine(line, lineNumber, codeSpans, definitions, result);
+        }
+
+        return result;
+    }
+
+    private static void ExtractFromLine(string line, int lineNumber, List<(int Start, int End)> codeSpans, Dictionary<string, string> definitions, List<Link> result)
+    {
+        var n = line.Length;
+        var i = 0;
+        while (i < n)
+        {
+            if (IsInCodeSpan(i, codeSpans))
+            {
+                i++;
+                continue;
+            }
+
+            if (line[i] == '\\' && i + 1 < n)
+            {
+                i += 2;
+                continue;
+            }
+
+            if (line[i] == '!' && i + 1 < n && line[i + 1] == '[')
+            {
+                var next = TryExtractLink(line, i, true, codeSpans, lineNumber, definitions, result);
+                i = next > i ? next : i + 1;
+                continue;
+            }
+
+            if (line[i] == '[')
+            {
+                var next = TryExtractLink(line, i, false, codeSpans, lineNumber, definitions, result);
+                i = next > i ? next : i + 1;
+                continue;
+            }
+
+            i++;
+        }
+    }
+
+    private static int TryExtractLink(string line, int start, bool isImage, List<(int Start, int End)> codeSpans, int lineNumber, Dictionary<string, string> definitions, List<Link> result)
+    {
+        var n = line.Length;
+        var bracketStart = isImage ? start + 1 : start;
+        if (bracketStart >= n || line[bracketStart] != '[')
+        {
+            return start + 1;
+        }
+
+        var depth = 1;
+        var pos = bracketStart + 1;
+        while (pos < n && depth > 0)
+        {
+            if (line[pos] == '[')
+            {
+                depth++;
+            }
+            else if (line[pos] == ']')
+            {
+                depth--;
+            }
+            pos++;
+        }
+
+        if (depth != 0)
+        {
+            return start + 1;
+        }
+
+        var closeBracket = pos - 1;
+        var text = line.Substring(bracketStart + 1, closeBracket - bracketStart - 1);
+
+        var p = closeBracket + 1;
+        while (p < n && char.IsWhiteSpace(line[p]))
+        {
+            p++;
+        }
+
+        if (p < n && line[p] == '(')
+        {
+            var (url, end) = ParseInlineDestination(line, p);
+            if (!string.IsNullOrWhiteSpace(url) && !OverlapsCodeSpan(start, end, codeSpans))
+            {
+                result.Add(new Link(url, text, lineNumber, isImage));
+            }
+            return end > p ? end : p + 1;
+        }
+
+        if (p < n && line[p] == '[')
+        {
+            var labelOpen = p;
+            var lpos = p + 1;
+            var ldepth = 1;
+            while (lpos < n && ldepth > 0)
+            {
+                if (line[lpos] == '[')
+                {
+                    ldepth++;
+                }
+                else if (line[lpos] == ']')
+                {
+                    ldepth--;
+                }
+                lpos++;
+            }
+
+            if (ldepth == 0)
+            {
+                var labelClose = lpos - 1;
+                var label = line.Substring(labelOpen + 1, labelClose - labelOpen - 1);
+                if (string.IsNullOrWhiteSpace(label))
+                {
+                    label = text;
+                }
+
+                var key = NormalizeLabel(label);
+                if (definitions.TryGetValue(key, out var url))
+                {
+                    var end = labelClose + 1;
+                    if (!OverlapsCodeSpan(start, end, codeSpans))
+                    {
+                        result.Add(new Link(url, text, lineNumber, isImage));
+                    }
+                }
+                return labelClose + 1;
+            }
+
+            return closeBracket + 1;
+        }
+
+        var shortcutKey = NormalizeLabel(text);
+        if (definitions.TryGetValue(shortcutKey, out var shortcutUrl) && !OverlapsCodeSpan(start, closeBracket + 1, codeSpans))
+        {
+            result.Add(new Link(shortcutUrl, text, lineNumber, isImage));
+        }
+        return closeBracket + 1;
+    }
+
+    private static (string Url, int End) ParseInlineDestination(string line, int openParenIndex)
+    {
+        var n = line.Length;
+        var pos = openParenIndex + 1;
+        while (pos < n && char.IsWhiteSpace(line[pos]))
+        {
+            pos++;
+        }
+
+        string url;
+        if (pos < n && line[pos] == '<')
+        {
+            var start = pos + 1;
+            var endAngle = line.IndexOf('>', start);
+            if (endAngle < 0)
+            {
+                return (string.Empty, openParenIndex + 1);
+            }
+            url = line.Substring(start, endAngle - start);
+            pos = endAngle + 1;
+        }
+        else
+        {
+            var start = pos;
+            var depth = 0;
+            while (pos < n)
+            {
+                var c = line[pos];
+                if (c == '(')
+                {
+                    depth++;
+                    pos++;
+                }
+                else if (c == ')')
+                {
+                    if (depth == 0)
+                    {
+                        break;
+                    }
+                    depth--;
+                    pos++;
+                }
+                else if (char.IsWhiteSpace(c))
+                {
+                    break;
+                }
+                else
+                {
+                    pos++;
+                }
+            }
+            url = line.Substring(start, pos - start);
+        }
+
+        while (pos < n && char.IsWhiteSpace(line[pos]))
+        {
+            pos++;
+        }
+
+        if (pos < n && (line[pos] == '"' || line[pos] == '\'' || line[pos] == '('))
+        {
+            var close = line[pos] == '(' ? ')' : line[pos];
+            pos++;
+            while (pos < n && line[pos] != close)
+            {
+                if (line[pos] == '\\' && pos + 1 < n)
+                {
+                    pos += 2;
+                }
+                else
+                {
+                    pos++;
+                }
+            }
+            if (pos < n)
+            {
+                pos++;
+            }
+        }
+
+        while (pos < n && char.IsWhiteSpace(line[pos]))
+        {
+            pos++;
+        }
+
+        if (pos < n && line[pos] == ')')
+        {
+            pos++;
+            return (url.Trim(), pos);
+        }
+
+        return (string.Empty, openParenIndex + 1);
+    }
+
+    private static bool TryParseDefinition(string line, out string label, out string url)
+    {
+        label = string.Empty;
+        url = string.Empty;
+
+        var trimmed = line.TrimStart();
+        var leading = line.Length - trimmed.Length;
+        if (leading > 3 || trimmed.Length == 0 || trimmed[0] != '[')
+        {
+            return false;
+        }
+
+        var close = trimmed.IndexOf(']');
+        if (close < 1)
+        {
+            return false;
+        }
+        if (close + 1 >= trimmed.Length || trimmed[close + 1] != ':')
+        {
+            return false;
+        }
+
+        label = trimmed.Substring(1, close - 1);
+        if (string.IsNullOrWhiteSpace(label))
+        {
+            return false;
+        }
+
+        var rest = trimmed.Substring(close + 2).Trim();
+        if (string.IsNullOrWhiteSpace(rest))
+        {
+            return false;
+        }
+
+        if (rest.StartsWith("<", StringComparison.Ordinal))
+        {
+            var endAngle = rest.IndexOf('>');
+            if (endAngle < 0)
+            {
+                return false;
+            }
+            url = rest.Substring(1, endAngle - 1);
+        }
+        else
+        {
+            var whitespace = rest.IndexOfAny(new[] { ' ', '\t' });
+            url = whitespace < 0 ? rest : rest.Substring(0, whitespace);
+        }
+
+        url = url.Trim();
+        return !string.IsNullOrWhiteSpace(url);
+    }
+
+    private static string NormalizeLabel(string label)
+    {
+        return string.Join(" ", label.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
+    }
+
+    private static List<(int Start, int End)> GetCodeSpans(string line)
+    {
+        var result = new List<(int Start, int End)>();
+        var n = line.Length;
+        var i = 0;
+        while (i < n)
+        {
+            if (line[i] != '`')
+            {
+                i++;
+                continue;
+            }
+
+            var start = i;
+            while (i < n && line[i] == '`')
+            {
+                i++;
+            }
+            var openLen = i - start;
+
+            var j = i;
+            var found = false;
+            while (j < n)
+            {
+                if (line[j] == '`')
+                {
+                    var runStart = j;
+                    while (j < n && line[j] == '`')
+                    {
+                        j++;
+                    }
+                    if (j - runStart >= openLen)
+                    {
+                        found = true;
+                        break;
+                    }
+                }
+                else
+                {
+                    j++;
+                }
+            }
+
+            if (found)
+            {
+                result.Add((start, j));
+                i = j;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        return result;
+    }
+
+    private static bool IsInCodeSpan(int index, List<(int Start, int End)> codeSpans)
+    {
+        foreach (var (start, end) in codeSpans)
+        {
+            if (index >= start && index < end)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool OverlapsCodeSpan(int start, int end, List<(int Start, int End)> codeSpans)
+    {
+        foreach (var (spanStart, spanEnd) in codeSpans)
+        {
+            if (start < spanEnd && spanStart < end)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool HandleFenceLine(string line, ref bool inFence, ref char fenceChar, ref int fenceLen, out bool isFenceLine)
+    {
+        isFenceLine = false;
+        var trimmed = line.TrimStart();
+        var leading = line.Length - trimmed.Length;
+        if (leading > 3 || trimmed.Length < 3)
+        {
+            return false;
+        }
+
+        var c = trimmed[0];
+        if (c != '`' && c != '~')
+        {
+            return false;
+        }
+
+        var count = 0;
+        while (count < trimmed.Length && trimmed[count] == c)
+        {
+            count++;
+        }
+        if (count < 3)
+        {
+            return false;
+        }
+
+        if (!inFence)
+        {
+            inFence = true;
+            fenceChar = c;
+            fenceLen = count;
+            isFenceLine = true;
+            return true;
+        }
+
+        if (c == fenceChar && count >= fenceLen && trimmed.Substring(count).Trim().Length == 0)
+        {
+            inFence = false;
+            fenceChar = '\0';
+            fenceLen = 0;
+            isFenceLine = true;
+            return true;
+        }
+
+        return false;
+    }
+}
