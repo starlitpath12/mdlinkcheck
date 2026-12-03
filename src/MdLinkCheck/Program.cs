@@ -4,6 +4,8 @@ namespace MdLinkCheck;
 
 public static class Program
 {
+    private static readonly string[] MarkdownExtensions = { ".md", ".markdown", ".mdown", ".mkd" };
+
     public static async Task<int> Main(string[] args)
     {
         if (args.Length == 0)
@@ -20,7 +22,7 @@ public static class Program
         }
 
         var files = CollectMarkdownFiles(root);
-        var checker = new LinkChecker(Directory.GetCurrentDirectory());
+        using var checker = new LinkChecker(Directory.GetCurrentDirectory());
 
         var brokenCount = 0;
         foreach (var file in files)
@@ -60,7 +62,8 @@ public static class Program
         }
 
         return Directory
-            .EnumerateFiles(root, "*.md", SearchOption.AllDirectories)
+            .EnumerateFiles(root, "*.*", SearchOption.AllDirectories)
+            .Where(path => MarkdownExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
             .Select(Path.GetFullPath)
             .OrderBy(p => p, StringComparer.Ordinal)
             .ToList();

@@ -2,7 +2,7 @@ using System.Net;
 
 namespace MdLinkCheck;
 
-public sealed class LinkChecker
+public sealed class LinkChecker : IDisposable
 {
     public enum Status { Ok, Broken, Skipped }
 
@@ -10,12 +10,22 @@ public sealed class LinkChecker
 
     private readonly string _baseDirectory;
     private readonly HttpClient _http;
+    private readonly bool _ownsHttpClient;
 
     public LinkChecker(string baseDirectory, TimeSpan? timeout = null)
     {
-        _baseDirectory = baseDirectory;
+        _baseDirectory = Path.GetFullPath(baseDirectory);
         _http = new HttpClient { Timeout = timeout ?? TimeSpan.FromSeconds(15) };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("mdlinkcheck/1.0");
+        _ownsHttpClient = true;
+    }
+
+    public void Dispose()
+    {
+        if (_ownsHttpClient)
+        {
+            _http.Dispose();
+        }
     }
 
     public static bool IsHttp(string url) =>
@@ -100,6 +110,10 @@ public sealed class LinkChecker
             if (string.IsNullOrEmpty(directory))
             {
                 directory = _baseDirectory;
+            }
+            else if (!Path.IsPathRooted(directory))
+            {
+                directory = Path.Combine(_baseDirectory, directory);
             }
             candidate = Path.Combine(directory, pathPart);
         }
