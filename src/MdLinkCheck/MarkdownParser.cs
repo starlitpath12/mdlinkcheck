@@ -454,7 +454,7 @@ public static class MarkdownParser
             }
             else
             {
-                break;
+                i = start + openLen;
             }
         }
 
@@ -579,11 +579,6 @@ public static class MarkdownParser
     private static bool IsAutolinkUri(string content)
     {
         var colon = content.IndexOf(':');
-        if (colon < 2 || colon > 32 || colon == content.Length - 1 && content.Length == colon + 1)
-        {
-            // Allow a scheme-only URI such as "http:" while still requiring a scheme.
-        }
-
         if (colon < 2 || colon > 32)
         {
             return false;
