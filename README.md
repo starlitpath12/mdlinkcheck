@@ -32,6 +32,12 @@ dotnet test tests/MdLinkCheck.Tests/MdLinkCheck.Tests.csproj
 dotnet run --project src/MdLinkCheck/MdLinkCheck.csproj -- ./docs
 ```
 
+Set a custom HTTP timeout in seconds:
+
+```bash
+dotnet run --project src/MdLinkCheck/MdLinkCheck.csproj -- ./docs --timeout 30
+```
+
 Example output:
 
 ```

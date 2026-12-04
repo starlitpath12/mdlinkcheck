@@ -8,13 +8,34 @@ public static class Program
 
     public static async Task<int> Main(string[] args)
     {
-        if (args.Length == 0)
+        var timeout = TimeSpan.FromSeconds(15);
+        var positionals = new List<string>();
+
+        for (var i = 0; i < args.Length; i++)
         {
-            Console.WriteLine("Usage: mdlinkcheck <file-or-directory>");
+            if (args[i] is "--timeout" or "-t")
+            {
+                if (i + 1 >= args.Length || !int.TryParse(args[i + 1], out var seconds) || seconds <= 0)
+                {
+                    Console.WriteLine("Invalid timeout value. Use a positive number of seconds.");
+                    return 2;
+                }
+
+                timeout = TimeSpan.FromSeconds(seconds);
+                i++;
+                continue;
+            }
+
+            positionals.Add(args[i]);
+        }
+
+        if (positionals.Count != 1)
+        {
+            Console.WriteLine("Usage: mdlinkcheck [--timeout <seconds>] <file-or-directory>");
             return 2;
         }
 
-        var root = args[0];
+        var root = positionals[0];
         if (!File.Exists(root) && !Directory.Exists(root))
         {
             Console.WriteLine($"Path not found: {root}");
@@ -22,7 +43,7 @@ public static class Program
         }
 
         var files = CollectMarkdownFiles(root);
-        using var checker = new LinkChecker(Directory.GetCurrentDirectory());
+        using var checker = new LinkChecker(Directory.GetCurrentDirectory(), timeout);
 
         var brokenCount = 0;
         foreach (var file in files)

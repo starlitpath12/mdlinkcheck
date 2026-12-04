@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http;
 
 namespace MdLinkCheck;
 
@@ -18,6 +19,18 @@ public sealed class LinkChecker : IDisposable
         _http = new HttpClient { Timeout = timeout ?? TimeSpan.FromSeconds(15) };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("mdlinkcheck/1.0");
         _ownsHttpClient = true;
+    }
+
+    public LinkChecker(string baseDirectory, HttpClient httpClient)
+    {
+        if (httpClient is null)
+        {
+            throw new ArgumentNullException(nameof(httpClient));
+        }
+
+        _baseDirectory = Path.GetFullPath(baseDirectory);
+        _http = httpClient;
+        _ownsHttpClient = false;
     }
 
     public void Dispose()
@@ -97,6 +110,15 @@ public sealed class LinkChecker : IDisposable
         if (string.IsNullOrWhiteSpace(pathPart))
         {
             return new Result(link, filePath, Status.Skipped, "anchor");
+        }
+
+        try
+        {
+            pathPart = Uri.UnescapeDataString(pathPart);
+        }
+        catch (UriFormatException)
+        {
+            // Keep the original path when it is not valid percent-encoding.
         }
 
         string candidate;
