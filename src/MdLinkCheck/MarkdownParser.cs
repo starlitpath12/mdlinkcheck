@@ -411,6 +411,21 @@ public static class MarkdownParser
         var i = 0;
         while (i < n)
         {
+            if (line[i] == '\\')
+            {
+                var precedingBackslashes = 0;
+                while (i - precedingBackslashes - 1 >= 0 && line[i - precedingBackslashes - 1] == '\\')
+                {
+                    precedingBackslashes++;
+                }
+
+                if (precedingBackslashes % 2 == 0 && i + 1 < n && line[i + 1] == '`')
+                {
+                    i += 2;
+                    continue;
+                }
+            }
+
             if (line[i] != '`')
             {
                 i++;

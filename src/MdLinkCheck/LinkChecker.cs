@@ -53,6 +53,8 @@ public sealed class LinkChecker : IDisposable
 
     public async Task<Result> CheckAsync(Link link, string filePath, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         var url = link.Url;
         if (string.IsNullOrWhiteSpace(url))
         {
@@ -74,7 +76,7 @@ public sealed class LinkChecker : IDisposable
             return await CheckHttpAsync(link, filePath, url, cancellationToken);
         }
 
-        return CheckRelative(link, filePath, url);
+        return CheckRelative(link, filePath, url, cancellationToken);
     }
 
     private async Task<Result> CheckHttpAsync(Link link, string filePath, string url, CancellationToken cancellationToken)
@@ -98,14 +100,20 @@ public sealed class LinkChecker : IDisposable
 
             return new Result(link, filePath, Status.Broken, $"HTTP {(int)getResponse.StatusCode}");
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             return new Result(link, filePath, Status.Broken, ex.Message);
         }
     }
 
-    private Result CheckRelative(Link link, string filePath, string url)
+    private Result CheckRelative(Link link, string filePath, string url, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         var pathPart = url.Split('?')[0].Split('#')[0];
         if (string.IsNullOrWhiteSpace(pathPart))
         {

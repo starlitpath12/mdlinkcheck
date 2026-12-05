@@ -145,6 +145,32 @@ public class CheckerTests
         Assert.True(LinkChecker.IsMailto("mailto:a@b.com"));
     }
 
+    [Fact]
+    public async Task CheckAsyncPropagatesCancellation()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            File.WriteAllText(Path.Combine(directory, "b.md"), "content");
+            var markdownPath = Path.Combine(directory, "a.md");
+            File.WriteAllText(markdownPath, "content");
+
+            using var cts = new CancellationTokenSource();
+            cts.Cancel();
+
+            var checker = new LinkChecker(directory);
+            var link = new Link("./b.md", "text", 1, false);
+
+            await Assert.ThrowsAsync<OperationCanceledException>(() =>
+                checker.CheckAsync(link, markdownPath, cts.Token));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     private sealed class StubHttpMessageHandler : HttpMessageHandler
     {
         private readonly Func<HttpRequestMessage, HttpResponseMessage> _responseFactory;

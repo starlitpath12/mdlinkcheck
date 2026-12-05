@@ -150,4 +150,15 @@ public class ParserTests
         Assert.Contains(links, link => link.Url == "https://example.com/a b");
         Assert.Contains(links, link => link.Url == "https://example.com/c d");
     }
+
+    [Fact]
+    public void DoesNotTreatEscapedBackticksAsCodeSpans()
+    {
+        var markdown = "\\`[missing](https://example.com/missing)\\`\n[kept](./kept.md)\n";
+        var links = MarkdownParser.ExtractLinks(markdown);
+
+        Assert.Equal(2, links.Count);
+        Assert.Contains(links, link => link.Url == "https://example.com/missing");
+        Assert.Contains(links, link => link.Url == "./kept.md");
+    }
 }
