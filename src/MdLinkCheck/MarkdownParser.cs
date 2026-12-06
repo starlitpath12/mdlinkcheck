@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 
 namespace MdLinkCheck;
 
@@ -250,14 +251,35 @@ public static class MarkdownParser
         string url;
         if (pos < n && line[pos] == '<')
         {
-            var start = pos + 1;
-            var endAngle = line.IndexOf('>', start);
-            if (endAngle < 0)
+            pos++; // Skip the opening angle bracket.
+            var builder = new StringBuilder();
+            var foundClosing = false;
+            while (pos < n)
+            {
+                if (line[pos] == '\\' && pos + 1 < n && IsPunctuation(line[pos + 1]))
+                {
+                    builder.Append(line[pos + 1]);
+                    pos += 2;
+                    continue;
+                }
+
+                if (line[pos] == '>')
+                {
+                    foundClosing = true;
+                    pos++;
+                    break;
+                }
+
+                builder.Append(line[pos]);
+                pos++;
+            }
+
+            if (!foundClosing)
             {
                 return (string.Empty, openParenIndex + 1);
             }
-            url = line.Substring(start, endAngle - start);
-            pos = endAngle + 1;
+
+            url = builder.ToString();
         }
         else
         {
@@ -266,6 +288,12 @@ public static class MarkdownParser
             while (pos < n)
             {
                 var c = line[pos];
+                if (c == '\\' && pos + 1 < n && IsPunctuation(line[pos + 1]))
+                {
+                    pos += 2;
+                    continue;
+                }
+
                 if (c == '(')
                 {
                     depth++;
@@ -289,7 +317,7 @@ public static class MarkdownParser
                     pos++;
                 }
             }
-            url = line.Substring(start, pos - start);
+            url = UnescapeBackslashes(line.Substring(start, pos - start));
         }
 
         while (pos < n && char.IsWhiteSpace(line[pos]))
@@ -382,17 +410,55 @@ public static class MarkdownParser
 
         if (rest.StartsWith("<", StringComparison.Ordinal))
         {
-            var endAngle = rest.IndexOf('>');
-            if (endAngle < 0)
+            var builder = new StringBuilder();
+            var j = 1;
+            var foundClosing = false;
+            while (j < rest.Length)
+            {
+                if (rest[j] == '\\' && j + 1 < rest.Length && IsPunctuation(rest[j + 1]))
+                {
+                    builder.Append(rest[j + 1]);
+                    j += 2;
+                    continue;
+                }
+
+                if (rest[j] == '>')
+                {
+                    foundClosing = true;
+                    j++;
+                    break;
+                }
+
+                builder.Append(rest[j]);
+                j++;
+            }
+
+            if (!foundClosing)
             {
                 return false;
             }
-            url = rest.Substring(1, endAngle - 1);
+
+            url = builder.ToString();
         }
         else
         {
-            var whitespace = rest.IndexOfAny(new[] { ' ', '\t' });
-            url = whitespace < 0 ? rest : rest.Substring(0, whitespace);
+            var whitespace = -1;
+            for (var j = 0; j < rest.Length; j++)
+            {
+                if (rest[j] == '\\' && j + 1 < rest.Length)
+                {
+                    j++;
+                    continue;
+                }
+                if (rest[j] == ' ' || rest[j] == '\t')
+                {
+                    whitespace = j;
+                    break;
+                }
+            }
+
+            var rawUrl = whitespace < 0 ? rest : rest.Substring(0, whitespace);
+            url = UnescapeBackslashes(rawUrl);
         }
 
         url = url.Trim();
@@ -630,5 +696,34 @@ public static class MarkdownParser
         }
         var domain = content.Substring(at + 1);
         return domain.Contains('.');
+    }
+
+    private static bool IsPunctuation(char c)
+    {
+        return "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~".Contains(c);
+    }
+
+    private static string UnescapeBackslashes(string value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return value;
+        }
+
+        var builder = new StringBuilder(value.Length);
+        for (var i = 0; i < value.Length; i++)
+        {
+            if (value[i] == '\\' && i + 1 < value.Length && IsPunctuation(value[i + 1]))
+            {
+                builder.Append(value[i + 1]);
+                i++;
+            }
+            else
+            {
+                builder.Append(value[i]);
+            }
+        }
+
+        return builder.ToString();
     }
 }
