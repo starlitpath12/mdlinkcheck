@@ -19,23 +19,18 @@ public static class MarkdownParser
 
         var text = markdown.Replace("\r\n", "\n").Replace("\r", "\n");
         var lines = text.Split('\n');
+        var codeLines = GetCodeBlockLines(lines);
 
         var definitions = new Dictionary<string, string>(StringComparer.Ordinal);
 
-        // First pass: collect reference definitions, respecting fenced code blocks.
-        var inFence = false;
-        var fenceChar = '\0';
-        var fenceLen = 0;
+        // First pass: collect reference definitions, respecting code blocks.
         for (var i = 0; i < lines.Length; i++)
         {
-            if (HandleFenceLine(lines[i], ref inFence, ref fenceChar, ref fenceLen, out var isFence))
+            if (codeLines[i])
             {
                 continue;
             }
-            if (inFence)
-            {
-                continue;
-            }
+
             if (TryParseDefinition(lines[i], out var label, out var url))
             {
                 var key = NormalizeLabel(label);
@@ -46,18 +41,11 @@ public static class MarkdownParser
             }
         }
 
-        // Second pass: extract links, again respecting fenced code blocks.
-        inFence = false;
-        fenceChar = '\0';
-        fenceLen = 0;
+        // Second pass: extract links, again respecting code blocks.
         for (var i = 0; i < lines.Length; i++)
         {
             var line = lines[i];
-            if (HandleFenceLine(line, ref inFence, ref fenceChar, ref fenceLen, out var isFence))
-            {
-                continue;
-            }
-            if (inFence)
+            if (codeLines[i])
             {
                 continue;
             }
@@ -72,6 +60,97 @@ public static class MarkdownParser
         }
 
         return result;
+    }
+
+    private static bool[] GetCodeBlockLines(string[] lines)
+    {
+        var result = new bool[lines.Length];
+        var inFence = false;
+        var fenceChar = '\0';
+        var fenceLen = 0;
+        var inIndented = false;
+        var previousBlank = true;
+
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i];
+            var blank = string.IsNullOrWhiteSpace(line);
+
+            if (inFence)
+            {
+                if (HandleFenceLine(line, ref inFence, ref fenceChar, ref fenceLen, out _))
+                {
+                    result[i] = true;
+                    previousBlank = false;
+                    continue;
+                }
+
+                result[i] = true;
+                previousBlank = blank;
+                continue;
+            }
+
+            if (inIndented)
+            {
+                var indented = IsIndentedCodeLine(line);
+                if (blank || indented)
+                {
+                    result[i] = true;
+                    previousBlank = blank;
+                    continue;
+                }
+
+                inIndented = false;
+            }
+
+            if (HandleFenceLine(line, ref inFence, ref fenceChar, ref fenceLen, out _))
+            {
+                result[i] = true;
+                previousBlank = false;
+                continue;
+            }
+
+            var isIndented = IsIndentedCodeLine(line);
+            if (isIndented && previousBlank && !blank)
+            {
+                inIndented = true;
+                result[i] = true;
+                previousBlank = blank;
+                continue;
+            }
+
+            result[i] = false;
+            previousBlank = blank;
+        }
+
+        return result;
+    }
+
+    private static bool IsIndentedCodeLine(string line)
+    {
+        if (string.IsNullOrEmpty(line))
+        {
+            return false;
+        }
+
+        var column = 0;
+        foreach (var c in line)
+        {
+            if (c == ' ')
+            {
+                column++;
+            }
+            else if (c == '\t')
+            {
+                column = (column / 4 + 1) * 4;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        return column >= 4;
     }
 
     private static void ExtractFromLine(string line, int lineNumber, List<(int Start, int End)> codeSpans, Dictionary<string, string> definitions, List<Link> result)
