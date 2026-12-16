@@ -454,7 +454,7 @@ public static class MarkdownParser
         var close = -1;
         for (var j = 1; j < trimmed.Length; j++)
         {
-            if (trimmed[j] == '\\' && j + 1 < trimmed.Length)
+            if (trimmed[j] == '\\' && j + 1 < trimmed.Length && IsPunctuation(trimmed[j + 1]))
             {
                 j++;
                 continue;
@@ -524,7 +524,7 @@ public static class MarkdownParser
             var whitespace = -1;
             for (var j = 0; j < rest.Length; j++)
             {
-                if (rest[j] == '\\' && j + 1 < rest.Length)
+                if (rest[j] == '\\' && j + 1 < rest.Length && IsPunctuation(rest[j + 1]))
                 {
                     j++;
                     continue;
