@@ -81,6 +81,8 @@ public sealed class LinkChecker : IDisposable
 
     private async Task<Result> CheckHttpAsync(Link link, string filePath, string url, CancellationToken cancellationToken)
     {
+        // Some servers reject HEAD or fail while handling it. A successful HEAD is
+        // enough, but otherwise retry with GET before reporting the link broken.
         try
         {
             using var head = new HttpRequestMessage(HttpMethod.Head, url);
@@ -89,8 +91,18 @@ public sealed class LinkChecker : IDisposable
             {
                 return new Result(link, filePath, Status.Ok, string.Empty);
             }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            // Fall through to the GET attempt.
+        }
 
-            // Some servers reject HEAD; retry with GET.
+        try
+        {
             using var get = new HttpRequestMessage(HttpMethod.Get, url);
             using var getResponse = await _http.SendAsync(get, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             if ((int)getResponse.StatusCode < 400)
