@@ -20,6 +20,7 @@ public static class MarkdownParser
         var text = markdown.Replace("\r\n", "\n").Replace("\r", "\n");
         var lines = text.Split('\n');
         var codeLines = GetCodeBlockLines(lines);
+        var sanitizedLines = StripHtmlComments(lines);
 
         var definitions = new Dictionary<string, string>(StringComparer.Ordinal);
 
@@ -31,7 +32,7 @@ public static class MarkdownParser
                 continue;
             }
 
-            if (TryParseDefinition(lines[i], out var label, out var url))
+            if (TryParseDefinition(sanitizedLines[i], out var label, out var url))
             {
                 var key = NormalizeLabel(label);
                 if (!definitions.ContainsKey(key))
@@ -44,7 +45,7 @@ public static class MarkdownParser
         // Second pass: extract links, again respecting code blocks.
         for (var i = 0; i < lines.Length; i++)
         {
-            var line = lines[i];
+            var line = sanitizedLines[i];
             if (codeLines[i])
             {
                 continue;
@@ -60,6 +61,89 @@ public static class MarkdownParser
         }
 
         return result;
+    }
+
+    private static string[] StripHtmlComments(string[] lines)
+    {
+        var result = new string[lines.Length];
+        var inComment = false;
+
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i];
+            var codeSpans = GetCodeSpans(line);
+            var builder = new StringBuilder(line.Length);
+            var pos = 0;
+
+            if (inComment)
+            {
+                var end = IndexOfOutsideCodeSpans(line, "-->", 0, codeSpans);
+                if (end < 0)
+                {
+                    result[i] = new string(' ', line.Length);
+                    continue;
+                }
+
+                builder.Append(' ', end + 3);
+                pos = end + 3;
+                inComment = false;
+            }
+
+            while (pos < line.Length)
+            {
+                var start = IndexOfOutsideCodeSpans(line, "<!--", pos, codeSpans);
+                if (start < 0)
+                {
+                    builder.Append(line, pos, line.Length - pos);
+                    break;
+                }
+
+                builder.Append(line, pos, start - pos);
+                var end = IndexOfOutsideCodeSpans(line, "-->", start + 4, codeSpans);
+                if (end < 0)
+                {
+                    builder.Append(' ', line.Length - start);
+                    inComment = true;
+                    pos = line.Length;
+                    break;
+                }
+
+                builder.Append(' ', end + 3 - start);
+                pos = end + 3;
+            }
+
+            if (builder.Length < line.Length)
+            {
+                builder.Append(' ', line.Length - builder.Length);
+            }
+
+            result[i] = builder.ToString();
+        }
+
+        return result;
+    }
+
+    private static int IndexOfOutsideCodeSpans(string line, string needle, int startIndex, List<(int Start, int End)> codeSpans)
+    {
+        var pos = startIndex;
+        while (pos <= line.Length)
+        {
+            var found = line.IndexOf(needle, pos, StringComparison.Ordinal);
+            if (found < 0)
+            {
+                return -1;
+            }
+
+            if (!IsInCodeSpan(found, codeSpans))
+            {
+                return found;
+            }
+
+            var span = codeSpans.FirstOrDefault(s => found >= s.Start && found < s.End);
+            pos = span == default ? found + 1 : span.End;
+        }
+
+        return -1;
     }
 
     private static bool[] GetCodeBlockLines(string[] lines)

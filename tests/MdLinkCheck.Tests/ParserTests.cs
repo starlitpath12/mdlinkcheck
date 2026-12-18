@@ -161,4 +161,34 @@ public class ParserTests
         Assert.Contains(links, link => link.Url == "https://example.com/missing");
         Assert.Contains(links, link => link.Url == "./kept.md");
     }
+
+    [Fact]
+    public void IgnoresLinksInHtmlComments()
+    {
+        var markdown = "<!-- [ignored](https://example.com/missing) -->\n[kept](./kept.md)\n";
+        var links = MarkdownParser.ExtractLinks(markdown);
+
+        Assert.Single(links);
+        Assert.Equal("./kept.md", links[0].Url);
+    }
+
+    [Fact]
+    public void IgnoresLinksInMultilineHtmlComments()
+    {
+        var markdown = "<!--\n[ignored](https://example.com/missing)\n-->\n[kept](./kept.md)\n";
+        var links = MarkdownParser.ExtractLinks(markdown);
+
+        Assert.Single(links);
+        Assert.Equal("./kept.md", links[0].Url);
+    }
+
+    [Fact]
+    public void KeepsLinksOutsideInlineHtmlComments()
+    {
+        var markdown = "[kept](./kept.md) <!-- [ignored](https://example.com/missing) -->\n";
+        var links = MarkdownParser.ExtractLinks(markdown);
+
+        Assert.Single(links);
+        Assert.Equal("./kept.md", links[0].Url);
+    }
 }

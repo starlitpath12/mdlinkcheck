@@ -8,6 +8,7 @@ A small command-line tool that scans Markdown files for broken links. It checks 
 - Extracts inline links, images, and reference-style links.
 - Validates relative paths against the Markdown file's location.
 - Skips anchors, mailto, and data URIs.
+- Ignores links in fenced code blocks, indented code blocks, inline code, and HTML comments.
 - Returns a non-zero exit code when broken links are found.
 
 ## Requirements
