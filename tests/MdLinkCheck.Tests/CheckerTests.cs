@@ -114,6 +114,50 @@ public class CheckerTests
     }
 
     [Fact]
+    public async Task RelativeInvalidPercentEncodedPathIsBroken()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var markdownPath = Path.Combine(directory, "a.md");
+            File.WriteAllText(markdownPath, "content");
+
+            var checker = new LinkChecker(directory);
+            var link = new Link("./%ZZ.md", "text", 1, false);
+            var result = await checker.CheckAsync(link, markdownPath);
+
+            Assert.Equal(LinkChecker.Status.Broken, result.Status);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RelativePathWithInvalidCharactersIsBroken()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var markdownPath = Path.Combine(directory, "a.md");
+            File.WriteAllText(markdownPath, "content");
+
+            var checker = new LinkChecker(directory);
+            var link = new Link("./a\0b.md", "text", 1, false);
+            var result = await checker.CheckAsync(link, markdownPath);
+
+            Assert.Equal(LinkChecker.Status.Broken, result.Status);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task InjectedHttpClientIsUsed()
     {
         var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));

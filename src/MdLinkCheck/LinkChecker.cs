@@ -140,24 +140,35 @@ public sealed class LinkChecker : IDisposable
         {
             // Keep the original path when it is not valid percent-encoding.
         }
+        catch (ArgumentException)
+        {
+            // Keep the original path when it is not valid percent-encoding.
+        }
 
         string candidate;
-        if (Path.IsPathRooted(pathPart))
+        try
         {
-            candidate = pathPart;
+            if (Path.IsPathRooted(pathPart))
+            {
+                candidate = pathPart;
+            }
+            else
+            {
+                var directory = string.IsNullOrEmpty(filePath) ? null : Path.GetDirectoryName(filePath);
+                if (string.IsNullOrEmpty(directory))
+                {
+                    directory = _baseDirectory;
+                }
+                else if (!Path.IsPathRooted(directory))
+                {
+                    directory = Path.Combine(_baseDirectory, directory);
+                }
+                candidate = Path.Combine(directory, pathPart);
+            }
         }
-        else
+        catch (Exception)
         {
-            var directory = Path.GetDirectoryName(filePath);
-            if (string.IsNullOrEmpty(directory))
-            {
-                directory = _baseDirectory;
-            }
-            else if (!Path.IsPathRooted(directory))
-            {
-                directory = Path.Combine(_baseDirectory, directory);
-            }
-            candidate = Path.Combine(directory, pathPart);
+            return new Result(link, filePath, Status.Broken, "invalid path");
         }
 
         try
