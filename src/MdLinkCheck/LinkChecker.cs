@@ -180,7 +180,17 @@ public sealed class LinkChecker : IDisposable
             return new Result(link, filePath, Status.Broken, "invalid path");
         }
 
-        if (File.Exists(candidate) || Directory.Exists(candidate))
+        bool exists;
+        try
+        {
+            exists = File.Exists(candidate) || Directory.Exists(candidate);
+        }
+        catch
+        {
+            exists = false;
+        }
+
+        if (exists)
         {
             return new Result(link, filePath, Status.Ok, string.Empty);
         }
