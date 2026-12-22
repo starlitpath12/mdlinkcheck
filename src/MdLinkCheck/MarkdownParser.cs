@@ -630,7 +630,7 @@ public static class MarkdownParser
 
     private static string NormalizeLabel(string label)
     {
-        return string.Join(" ", label.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
+        return string.Join(" ", UnescapeBackslashes(label).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
     }
 
     private static List<(int Start, int End)> GetCodeSpans(string line)
