@@ -237,6 +237,28 @@ public static class MarkdownParser
         return column >= 4;
     }
 
+    private static int LeadingColumns(string line)
+    {
+        var columns = 0;
+        foreach (var c in line)
+        {
+            if (c == ' ')
+            {
+                columns++;
+            }
+            else if (c == '\t')
+            {
+                columns = (columns / 4 + 1) * 4;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        return columns;
+    }
+
     private static void ExtractFromLine(string line, int lineNumber, List<(int Start, int End)> codeSpans, Dictionary<string, string> definitions, List<Link> result)
     {
         var n = line.Length;
@@ -529,8 +551,7 @@ public static class MarkdownParser
         url = string.Empty;
 
         var trimmed = line.TrimStart();
-        var leading = line.Length - trimmed.Length;
-        if (leading > 3 || trimmed.Length == 0 || trimmed[0] != '[')
+        if (LeadingColumns(line) > 3 || trimmed.Length == 0 || trimmed[0] != '[')
         {
             return false;
         }
@@ -733,8 +754,7 @@ public static class MarkdownParser
     {
         isFenceLine = false;
         var trimmed = line.TrimStart();
-        var leading = line.Length - trimmed.Length;
-        if (leading > 3 || trimmed.Length < 3)
+        if (LeadingColumns(line) > 3 || trimmed.Length < 3)
         {
             return false;
         }
