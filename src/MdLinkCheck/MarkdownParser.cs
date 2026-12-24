@@ -91,7 +91,7 @@ public static class MarkdownParser
 
             while (pos < line.Length)
             {
-                var start = IndexOfOutsideCodeSpans(line, "<!--", pos, codeSpans);
+                var start = IndexOfHtmlCommentStart(line, pos, codeSpans);
                 if (start < 0)
                 {
                     builder.Append(line, pos, line.Length - pos);
@@ -144,6 +144,39 @@ public static class MarkdownParser
         }
 
         return -1;
+    }
+
+    private static int IndexOfHtmlCommentStart(string line, int startIndex, List<(int Start, int End)> codeSpans)
+    {
+        var pos = startIndex;
+        while (true)
+        {
+            var found = IndexOfOutsideCodeSpans(line, "<!--", pos, codeSpans);
+            if (found < 0)
+            {
+                return -1;
+            }
+
+            if (!IsEscaped(line, found))
+            {
+                return found;
+            }
+
+            pos = found + 4;
+        }
+    }
+
+    private static bool IsEscaped(string line, int index)
+    {
+        var backslashes = 0;
+        var i = index - 1;
+        while (i >= 0 && line[i] == '\\')
+        {
+            backslashes++;
+            i--;
+        }
+
+        return backslashes % 2 == 1;
     }
 
     private static bool[] GetCodeBlockLines(string[] lines)
