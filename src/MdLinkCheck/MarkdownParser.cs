@@ -311,6 +311,11 @@ public static class MarkdownParser
             return start + 1;
         }
 
+        if (IsInCodeSpan(bracketStart, codeSpans))
+        {
+            return start + 1;
+        }
+
         var depth = 1;
         var pos = bracketStart + 1;
         while (pos < n && depth > 0)
@@ -355,7 +360,7 @@ public static class MarkdownParser
         if (p < n && line[p] == '(')
         {
             var (url, end) = ParseInlineDestination(line, p);
-            if (!string.IsNullOrWhiteSpace(url) && !OverlapsCodeSpan(start, end, codeSpans))
+            if (!string.IsNullOrWhiteSpace(url))
             {
                 result.Add(new Link(url, text, lineNumber, isImage));
             }
@@ -404,11 +409,7 @@ public static class MarkdownParser
                 var key = NormalizeLabel(label);
                 if (definitions.TryGetValue(key, out var url))
                 {
-                    var end = labelClose + 1;
-                    if (!OverlapsCodeSpan(start, end, codeSpans))
-                    {
-                        result.Add(new Link(url, text, lineNumber, isImage));
-                    }
+                    result.Add(new Link(url, text, lineNumber, isImage));
                 }
                 return labelClose + 1;
             }
@@ -417,7 +418,7 @@ public static class MarkdownParser
         }
 
         var shortcutKey = NormalizeLabel(text);
-        if (definitions.TryGetValue(shortcutKey, out var shortcutUrl) && !OverlapsCodeSpan(start, closeBracket + 1, codeSpans))
+        if (definitions.TryGetValue(shortcutKey, out var shortcutUrl))
         {
             result.Add(new Link(shortcutUrl, text, lineNumber, isImage));
         }
