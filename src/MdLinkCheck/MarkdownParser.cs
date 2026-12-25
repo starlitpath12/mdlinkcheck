@@ -77,7 +77,7 @@ public static class MarkdownParser
 
             if (inComment)
             {
-                var end = IndexOfOutsideCodeSpans(line, "-->", 0, codeSpans);
+                var end = IndexOfHtmlCommentEnd(line, 0, codeSpans);
                 if (end < 0)
                 {
                     result[i] = new string(' ', line.Length);
@@ -99,7 +99,7 @@ public static class MarkdownParser
                 }
 
                 builder.Append(line, pos, start - pos);
-                var end = IndexOfOutsideCodeSpans(line, "-->", start + 4, codeSpans);
+                var end = IndexOfHtmlCommentEnd(line, start + 4, codeSpans);
                 if (end < 0)
                 {
                     builder.Append(' ', line.Length - start);
@@ -121,6 +121,26 @@ public static class MarkdownParser
         }
 
         return result;
+    }
+
+    private static int IndexOfHtmlCommentEnd(string line, int startIndex, List<(int Start, int End)> codeSpans)
+    {
+        var pos = startIndex;
+        while (true)
+        {
+            var found = IndexOfOutsideCodeSpans(line, "-->", pos, codeSpans);
+            if (found < 0)
+            {
+                return -1;
+            }
+
+            if (!IsEscaped(line, found))
+            {
+                return found;
+            }
+
+            pos = found + 3;
+        }
     }
 
     private static int IndexOfOutsideCodeSpans(string line, string needle, int startIndex, List<(int Start, int End)> codeSpans)

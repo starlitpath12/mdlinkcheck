@@ -81,11 +81,23 @@ public sealed class LinkChecker : IDisposable
 
     private async Task<Result> CheckHttpAsync(Link link, string filePath, string url, CancellationToken cancellationToken)
     {
+        var requestUrl = url;
+        var fragmentIndex = requestUrl.IndexOf('#');
+        if (fragmentIndex >= 0)
+        {
+            requestUrl = requestUrl.Substring(0, fragmentIndex);
+        }
+
+        if (string.IsNullOrWhiteSpace(requestUrl))
+        {
+            return new Result(link, filePath, Status.Skipped, "anchor");
+        }
+
         // Some servers reject HEAD or fail while handling it. A successful HEAD is
         // enough, but otherwise retry with GET before reporting the link broken.
         try
         {
-            using var head = new HttpRequestMessage(HttpMethod.Head, url);
+            using var head = new HttpRequestMessage(HttpMethod.Head, requestUrl);
             using var headResponse = await _http.SendAsync(head, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             if ((int)headResponse.StatusCode < 400)
             {
@@ -103,7 +115,7 @@ public sealed class LinkChecker : IDisposable
 
         try
         {
-            using var get = new HttpRequestMessage(HttpMethod.Get, url);
+            using var get = new HttpRequestMessage(HttpMethod.Get, requestUrl);
             using var getResponse = await _http.SendAsync(get, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             if ((int)getResponse.StatusCode < 400)
             {
